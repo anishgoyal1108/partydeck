@@ -40,6 +40,7 @@ pub struct PartyApp {
     pub infotext: String,
 
     pub monitors: Vec<Monitor>,
+    pub gpus: Vec<GpuDevice>,
     pub input_devices: Vec<InputDevice>,
     pub instances: Vec<Instance>,
     pub instance_add_dev: Option<usize>,
@@ -88,6 +89,7 @@ impl PartyApp {
             settings_page: SettingsPage::General,
             infotext: String::new(),
             monitors,
+            gpus: get_gpus(),
             input_devices,
             instances: Vec::new(),
             instance_add_dev: None,
@@ -352,6 +354,7 @@ impl PartyApp {
                                 monitor: 0,
                                 width: 0,
                                 height: 0,
+                                gpu: String::new(),
                             });
                         }
                     }

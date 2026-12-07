@@ -5,7 +5,7 @@ use rfd::FileDialog;
 use std::error::Error;
 use std::fs::{self, File};
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use zip::ZipWriter;
 use zip::write::SimpleFileOptions;
@@ -332,5 +332,209 @@ impl OsFmt for PathBuf {
             let path_fmt = self.to_string_lossy().replace("/", "\\");
             format!("Z:{}", path_fmt)
         }
+    }
+}
+
+// ---------- GPU helpers (per-instance render-GPU pinning) ----------
+
+/// A render-capable GPU found on the host.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GpuDevice {
+    /// PCI `vendor:device` in lowercase hex, e.g. `10de:aaaa`. This is the
+    /// format `DRI_PRIME`, `MESA_VK_DEVICE_SELECT` and gamescope's
+    /// `--prefer-vk-device` all accept.
+    pub pci_id: String,
+    /// Human label for the UI (from `lspci`, falling back to the pci id).
+    pub name: String,
+    /// PCI address, e.g. `0000:03:00.0`.
+    pub bdf: String,
+}
+
+const VENDOR_NVIDIA: &str = "10de";
+const VENDOR_AMD: &str = "1002";
+const VENDOR_INTEL: &str = "8086";
+
+fn read_sysfs_hex(path: &Path) -> Option<String> {
+    let s = fs::read_to_string(path).ok()?;
+    let s = s.trim().trim_start_matches("0x").to_lowercase();
+    if s.is_empty() { None } else { Some(s) }
+}
+
+/// GPUs from `/sys/class/drm/card*/device`, one per PCI function, in card
+/// order. Returns an empty list on non-DRM systems, so callers can hide the UI.
+pub fn get_gpus() -> Vec<GpuDevice> {
+    let mut gpus: Vec<GpuDevice> = Vec::new();
+    let Ok(entries) = fs::read_dir("/sys/class/drm") else {
+        return gpus;
+    };
+    let mut cards: Vec<PathBuf> = entries
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            let n = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            n.starts_with("card") && !n.contains('-')
+        })
+        .collect();
+    cards.sort();
+    for card in cards {
+        let dev = card.join("device");
+        let (Some(vendor), Some(device)) =
+            (read_sysfs_hex(&dev.join("vendor")), read_sysfs_hex(&dev.join("device")))
+        else {
+            continue;
+        };
+        let bdf = fs::read_link(&dev)
+            .ok()
+            .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+            .unwrap_or_default();
+        if gpus.iter().any(|g| g.bdf == bdf && !bdf.is_empty()) {
+            continue;
+        }
+        let pci_id = format!("{vendor}:{device}");
+        let name = lspci_name(&bdf, &vendor).unwrap_or_else(|| pci_id.clone());
+        gpus.push(GpuDevice { pci_id, name, bdf });
+    }
+    gpus
+}
+
+/// `lspci -mm` device name for a PCI address, if pciutils is installed.
+fn lspci_name(bdf: &str, vendor_id: &str) -> Option<String> {
+    if bdf.is_empty() {
+        return None;
+    }
+    let out = Command::new("lspci").args(["-mm", "-s", bdf]).output().ok()?;
+    let line = String::from_utf8_lossy(&out.stdout);
+    // Format: slot "class" "vendor" "device" ... — the device is the 3rd quoted field.
+    let fields: Vec<&str> = line.split('"').collect();
+    let vendor = fields.get(3)?.trim();
+    let device = fields.get(5)?.trim();
+    if device.is_empty() {
+        return None;
+    }
+    // Trim the marketing bracket ("TU117 [GeForce GTX 1650]" -> "GeForce GTX 1650").
+    let short = match (device.find('['), device.rfind(']')) {
+        (Some(a), Some(b)) if b > a => &device[a + 1..b],
+        _ => device,
+    };
+    let vendor_short = match vendor_id {
+        VENDOR_NVIDIA => "NVIDIA",
+        VENDOR_AMD => "AMD",
+        VENDOR_INTEL => "Intel",
+        _ => vendor.split_whitespace().next().unwrap_or(vendor),
+    };
+    Some(format!("{vendor_short} {short}"))
+}
+
+fn first_existing(paths: &[&str]) -> Option<String> {
+    paths.iter().find(|p| Path::new(p).exists()).map(|p| p.to_string())
+}
+
+/// Environment that pins a process tree to one GPU, as (key, Some(value)) to
+/// set or (key, None) to unset. The unsets matter: the desktop session may
+/// already carry the *other* vendor's pins (`VK_DRIVER_FILES`,
+/// `MESA_VK_DEVICE_SELECT`, `__NV_PRIME_RENDER_OFFLOAD`, ...), and a leftover
+/// one silently wins over the new selection.
+///
+/// `VK_DRIVER_FILES` + `VK_LOADER_DRIVERS_DISABLE` restrict the Vulkan loader
+/// to the chosen vendor's ICD inside umu's pressure-vessel container, which
+/// honours those variables when it imports host drivers.
+/// `MESA_VK_DEVICE_SELECT=<id>!` then picks (and hides all but) the exact card
+/// when the vendor has several, e.g. an AMD dGPU and an AMD iGPU.
+pub fn gpu_env(pci_id: &str) -> Vec<(String, Option<String>)> {
+    let pci_id = pci_id.to_lowercase();
+    let vendor = pci_id.split(':').next().unwrap_or("");
+    let set = |k: &str, v: String| (k.to_string(), Some(v));
+    let unset = |k: &str| (k.to_string(), None);
+    let mut env = vec![set("DRI_PRIME", pci_id.clone())];
+    if vendor == VENDOR_NVIDIA {
+        env.push(set("__NV_PRIME_RENDER_OFFLOAD", "1".into()));
+        env.push(set("__VK_LAYER_NV_optimus", "NVIDIA_only".into()));
+        env.push(set("__GLX_VENDOR_LIBRARY_NAME", "nvidia".into()));
+        env.push(set("__EGL_VENDOR_LIBRARY_NAMES", "nvidia".into()));
+        env.push(unset("__EGL_VENDOR_LIBRARY_FILENAMES"));
+        env.push(unset("MESA_VK_DEVICE_SELECT"));
+        env.push(set("VK_LOADER_DRIVERS_DISABLE", "*radeon*,*intel*,*lvp*,*virtio*".into()));
+        match first_existing(&[
+            "/usr/share/vulkan/icd.d/nvidia_icd.json",
+            "/usr/share/vulkan/icd.d/nvidia_icd.x86_64.json",
+            "/etc/vulkan/icd.d/nvidia_icd.json",
+        ]) {
+            Some(icd) => env.push(set("VK_DRIVER_FILES", icd)),
+            None => env.push(unset("VK_DRIVER_FILES")),
+        }
+    } else {
+        // Mesa vendors (AMD, Intel, ...).
+        env.push(unset("__NV_PRIME_RENDER_OFFLOAD"));
+        env.push(unset("__VK_LAYER_NV_optimus"));
+        env.push(set("__GLX_VENDOR_LIBRARY_NAME", "mesa".into()));
+        env.push(unset("__EGL_VENDOR_LIBRARY_NAMES"));
+        match first_existing(&["/usr/share/glvnd/egl_vendor.d/50_mesa.json"]) {
+            Some(p) => env.push(set("__EGL_VENDOR_LIBRARY_FILENAMES", p)),
+            None => env.push(unset("__EGL_VENDOR_LIBRARY_FILENAMES")),
+        }
+        env.push(set("MESA_VK_DEVICE_SELECT", format!("{pci_id}!")));
+        env.push(set("VK_LOADER_DRIVERS_DISABLE", "*nvidia*".into()));
+        let icds: &[&str] = match vendor {
+            VENDOR_AMD => &[
+                "/usr/share/vulkan/icd.d/radeon_icd.x86_64.json",
+                "/usr/share/vulkan/icd.d/radeon_icd.json",
+            ],
+            VENDOR_INTEL => &[
+                "/usr/share/vulkan/icd.d/intel_icd.x86_64.json",
+                "/usr/share/vulkan/icd.d/intel_icd.json",
+            ],
+            _ => &[],
+        };
+        match first_existing(icds) {
+            Some(icd) => env.push(set("VK_DRIVER_FILES", icd)),
+            None => env.push(unset("VK_DRIVER_FILES")),
+        }
+    }
+    env
+}
+
+#[cfg(test)]
+mod gpu_tests {
+    use super::*;
+
+    fn get<'a>(env: &'a [(String, Option<String>)], k: &str) -> Option<&'a Option<String>> {
+        env.iter().find(|(key, _)| key == k).map(|(_, v)| v)
+    }
+
+    #[test]
+    fn nvidia_pins_offload_and_unsets_mesa_select() {
+        let env = gpu_env("10de:aaaa");
+        assert_eq!(get(&env, "DRI_PRIME"), Some(&Some("10de:aaaa".to_string())));
+        assert_eq!(get(&env, "__NV_PRIME_RENDER_OFFLOAD"), Some(&Some("1".to_string())));
+        assert_eq!(get(&env, "__VK_LAYER_NV_optimus"), Some(&Some("NVIDIA_only".to_string())));
+        assert_eq!(get(&env, "MESA_VK_DEVICE_SELECT"), Some(&None));
+        assert_eq!(get(&env, "__GLX_VENDOR_LIBRARY_NAME"), Some(&Some("nvidia".to_string())));
+        assert!(get(&env, "VK_LOADER_DRIVERS_DISABLE").unwrap().as_deref().unwrap().contains("*radeon*"));
+        assert!(get(&env, "VK_DRIVER_FILES").is_some());
+    }
+
+    #[test]
+    fn amd_pins_exact_device_and_drops_nvidia() {
+        let env = gpu_env("1002:bbbb");
+        assert_eq!(get(&env, "MESA_VK_DEVICE_SELECT"), Some(&Some("1002:bbbb!".to_string())));
+        assert_eq!(get(&env, "__NV_PRIME_RENDER_OFFLOAD"), Some(&None));
+        assert_eq!(get(&env, "__VK_LAYER_NV_optimus"), Some(&None));
+        assert_eq!(get(&env, "__GLX_VENDOR_LIBRARY_NAME"), Some(&Some("mesa".to_string())));
+        assert_eq!(get(&env, "VK_LOADER_DRIVERS_DISABLE"), Some(&Some("*nvidia*".to_string())));
+    }
+
+    #[test]
+    fn every_key_one_vendor_sets_is_touched_by_the_other() {
+        // Switching an instance from one vendor to the other must never leave a
+        // stale pin behind.
+        let nv: Vec<String> = gpu_env("10de:aaaa").into_iter().map(|(k, _)| k).collect();
+        let amd: Vec<String> = gpu_env("1002:bbbb").into_iter().map(|(k, _)| k).collect();
+        for k in &nv { assert!(amd.contains(k), "{k} set by nvidia but not touched by amd"); }
+        for k in &amd { assert!(nv.contains(k), "{k} set by amd but not touched by nvidia"); }
+    }
+
+    #[test]
+    fn get_gpus_does_not_panic() {
+        let _ = get_gpus();
     }
 }

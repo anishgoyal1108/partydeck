@@ -448,6 +448,7 @@ impl PartyApp {
         ui.separator();
 
         let mut devices_to_remove: Vec<(usize, usize)> = Vec::new();
+        let gpus = self.gpus.clone();
         for (i, instance) in &mut self.instances.iter_mut().enumerate() {
             ui.horizontal(|ui| {
                 ui.label(format!("{}", i + 1));
@@ -471,6 +472,23 @@ impl PartyApp {
                         self.monitors.len(),
                         |i| self.monitors[i].name(),
                     );
+                }
+
+                // Per-instance render GPU (only offered on multi-GPU hosts).
+                if gpus.len() > 1 {
+                    ui.label("🖳");
+                    egui::ComboBox::from_id_salt(format!("gpu{i}"))
+                        .selected_text(match gpus.iter().find(|g| g.pci_id == instance.gpu) {
+                            Some(g) => g.name.clone(),
+                            None => "Default".to_string(),
+                        })
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut instance.gpu, String::new(), "Default");
+                            for g in gpus.iter() {
+                                ui.selectable_value(&mut instance.gpu, g.pci_id.clone(), &g.name)
+                                    .on_hover_text(&g.pci_id);
+                            }
+                        });
                 }
 
                 if self.instance_add_dev == None {

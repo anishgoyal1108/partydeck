@@ -292,6 +292,28 @@ pub fn launch_cmds(
             cmd.arg("--bind").args([appdir, appdir]);
         }
 
+        // Pin the *game* (not gamescope) to this instance's GPU. gamescope
+        // must keep running on the desktop compositor's GPU: its output is a
+        // dmabuf the host compositor has to import, and a buffer allocated on
+        // a different vendor's card fails that import (the compositor reports
+        // "importing the supplied dmabufs failed" and gamescope aborts). The
+        // game's own Vulkan WSI, running inside gamescope's Xwayland on the
+        // pinned card, does the cross-GPU copy the PRIME-offload way (linear
+        // system-memory buffers), which does work. The env is passed through
+        // bwrap so umu/pressure-vessel inherit it.
+        if !instance.gpu.is_empty() {
+            for (key, value) in gpu_env(&instance.gpu) {
+                match value {
+                    Some(v) => {
+                        cmd.args(["--setenv", &key, &v]);
+                    }
+                    None => {
+                        cmd.args(["--unsetenv", &key]);
+                    }
+                }
+            }
+        }
+
         // Only expose this instance to the input devices specifically associated with it
         cmd.args(["--tmpfs", "/dev/input"]);
         for (d, dev) in input_devices.iter().enumerate() {

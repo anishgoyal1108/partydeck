@@ -11,6 +11,12 @@ pub struct Instance {
     pub monitor: usize,
     pub width: u32,
     pub height: u32,
+    /// PCI `vendor:device` id (hex, e.g. "10de:aaaa") of the GPU this instance
+    /// should render on. "" = leave the session's GPU selection untouched.
+    /// Applied to the game process only (via bwrap `--setenv`), never to
+    /// gamescope; see launch.rs for why gamescope must stay on the
+    /// compositor's GPU.
+    pub gpu: String,
 }
 
 pub fn set_instance_resolutions(
