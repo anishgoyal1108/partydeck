@@ -1,3 +1,21 @@
+## This fork
+
+I play split-screen on a desktop with two GPUs, a Steam Controller and Flatpak Steam. On that setup the stock build rendered both instances on one card, played both through the same speakers, and did not list my controller. This fork adds what I needed; it is based on upstream `main`, and upstream's README continues below unchanged.
+
+Each instance on the Instances page can be given its own GPU and its own audio output. The GPU choice is applied to the game and not to gamescope, which has to stay on the compositor's card. Proton games did not follow `PULSE_SINK` on my machine, so `src/audio_router.rs` moves each instance's streams to its output with `pactl` while the game runs. The same page has a per-instance render resolution, and on KDE the monitor picked for an instance is also honoured on the Wayland backend.
+
+<!-- screenshot: Instances page with two instances added, the GPU dropdown open on one of them and a different audio output selected on each -->
+
+The handler editor has an "Auto-detect game setup" button that scans a game's folder and fills in the executable, launch arguments and Goldberg files. A handler can also be marked as an Epic Online Services game (through the Nemirtingas emulator, which you supply yourself), list config files to rewrite for each instance, and list winetricks verbs to install into each prefix. Profiles keep a fixed Goldberg SteamID, so a save stays with its profile.
+
+<!-- screenshot: handler editor after pressing "Auto-detect game setup", showing the template list, the detected executable and the detected steam_api DLL -->
+
+The bug fixes are open upstream as well: directory entries in `game_null_paths` ([#252](https://github.com/partydeck/partydeck/pull/252)), the scout SDL2 override on Flatpak Steam ([#253](https://github.com/partydeck/partydeck/pull/253)) and physical Valve controllers hidden by "No Steam Input" ([#255](https://github.com/partydeck/partydeck/pull/255)). A Proton path that no longer exists is reported before launch instead of failing inside umu ([#254](https://github.com/partydeck/partydeck/issues/254)).
+
+All of this was written for one machine (KDE Plasma, two GPUs from different vendors), so expect rough edges elsewhere.
+
+---
+
 
 <img src=".github/assets/icon.png" align="left" width="100" height="100">
 
