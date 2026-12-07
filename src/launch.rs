@@ -251,6 +251,11 @@ pub fn launch_cmds(
             "-H",
             &instance.height.to_string(),
         ]);
+        // Optional render-resolution override: gamescope renders the game at
+        // this size and upscales it to the output (-W/-H).
+        if let Some((rw, rh)) = instance.res_override {
+            cmd.args(["-w", &rw.to_string(), "-h", &rh.to_string()]);
+        }
         if cfg.gamescope_force_grab_cursor {
             cmd.arg("--force-grab-cursor");
         }
@@ -475,11 +480,15 @@ pub fn launch_cmds(
 
         cmd.arg(&path_exec);
 
+        // $WIDTH/$HEIGHT are the size the game renders at.
+        let (render_w, render_h) = instance
+            .res_override
+            .unwrap_or((instance.width, instance.height));
         let vars = [
             ("$PROFILE", instance.profname.clone()),
-            ("$WIDTH", instance.width.to_string()),
-            ("$HEIGHT", instance.height.to_string()),
-            ("$RESOLUTION", format!("{}x{}", instance.width, instance.height)),
+            ("$WIDTH", render_w.to_string()),
+            ("$HEIGHT", render_h.to_string()),
+            ("$RESOLUTION", format!("{}x{}", render_w, render_h)),
             ("$INSTANCECOUNT", instances.len().to_string()),
             ("$INSTANCENUM", i.to_string()),
             ("$GAMEDIR", gamedir.os_fmt(win)),

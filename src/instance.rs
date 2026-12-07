@@ -13,6 +13,11 @@ pub struct Instance {
     pub audio_sink: String,
     pub width: u32,
     pub height: u32,
+    /// Manual per-instance render-resolution override. `None` = render at the
+    /// monitor/tile size (default). `Some((w, h))` makes the game render at w×h
+    /// (gamescope `-w/-h`) while still being upscaled to fill its tile
+    /// (gamescope `-W/-H`), e.g. force 1600×900 on a 1920×1200 screen.
+    pub res_override: Option<(u32, u32)>,
     /// PCI `vendor:device` id (hex, e.g. "10de:aaaa") of the GPU this instance
     /// should render on. "" = leave the session's GPU selection untouched.
     /// Applied to the game process only (via bwrap `--setenv`), never to

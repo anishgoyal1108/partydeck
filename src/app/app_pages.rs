@@ -476,6 +476,38 @@ impl PartyApp {
                     );
                 }
 
+                // Per-instance resolution override, as a monitor-icon toggle.
+                // Off = auto-size from the assigned monitor. Toggling on prefills
+                // that monitor's current resolution so it can be nudged (e.g.
+                // 16:10 panels).
+                let mut overridden = instance.res_override.is_some();
+                if ui
+                    .toggle_value(&mut overridden, "🖥")
+                    .on_hover_text(
+                        "Override render resolution: renders the game at this size and upscales it to fill its tile.",
+                    )
+                    .changed()
+                {
+                    instance.res_override = if overridden {
+                        let mon = self
+                            .monitors
+                            .get(instance.monitor)
+                            .or_else(|| self.monitors.first());
+                        Some(match mon {
+                            Some(m) => (m.width(), m.height()),
+                            None => (1920, 1080),
+                        })
+                    } else {
+                        None
+                    };
+                }
+                if let Some((mut w, mut h)) = instance.res_override {
+                    ui.add(egui::DragValue::new(&mut w).range(320..=7680).speed(1));
+                    ui.label("×");
+                    ui.add(egui::DragValue::new(&mut h).range(240..=4320).speed(1));
+                    instance.res_override = Some((w, h));
+                }
+
                 ui.label("🔊");
                 egui::ComboBox::from_id_salt(format!("sink{i}"))
                     .selected_text(if instance.audio_sink.is_empty() {

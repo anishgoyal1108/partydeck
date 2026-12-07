@@ -357,6 +357,7 @@ impl PartyApp {
                                 audio_sink: String::new(),
                                 width: 0,
                                 height: 0,
+                                res_override: None,
                                 gpu: String::new(),
                             });
                         }
