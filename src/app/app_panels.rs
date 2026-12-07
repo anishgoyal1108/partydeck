@@ -105,6 +105,7 @@ impl PartyApp {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui.button("➕ New").clicked() {
                     self.handler_edit = Some(Handler::default());
+                    self.wizard = None;
                     self.cur_page = MenuPage::EditHandler;
                 }
                 if ui.button("⬇ Import").clicked() {
@@ -224,6 +225,7 @@ impl PartyApp {
     pub fn handler_ctx_menu(&mut self, ui: &mut Ui, i: usize) {
         if ui.button("Edit").clicked() {
             self.handler_edit = Some(self.handlers[i].clone());
+            self.wizard = None;
             self.cur_page = MenuPage::EditHandler;
         }
 

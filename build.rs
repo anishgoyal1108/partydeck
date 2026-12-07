@@ -62,6 +62,12 @@ const BUNDLE: &[(&str, &str)] = &[
     // goldberg linux
     ("deps/releases/gbe-linux/regular/x64/steamclient.so", "res/goldberg/linux64/steamclient.so"),
     ("deps/releases/gbe-linux/regular/x86/steamclient.so", "res/goldberg/linux32/steamclient.so"),
+    // goldberg windows: the regular steam_api DLLs, which the preset wizard
+    // copies over a game's own steam_api in the handler overlay. They load
+    // natively through WINEDLLOVERRIDES, for Windows games where the
+    // steamclient variant below does not take under umu/Proton.
+    ("deps/releases/gbe-win/regular/x64/steam_api64.dll", "res/goldberg/win_regular/steam_api64.dll"),
+    ("deps/releases/gbe-win/regular/x86/steam_api.dll", "res/goldberg/win_regular/steam_api.dll"),
     // goldberg windows
     ("deps/releases/gbe-win/steamclient_experimental/steamclient.dll", "res/goldberg/win/steamclient.dll"),
     ("deps/releases/gbe-win/steamclient_experimental/steamclient64.dll", "res/goldberg/win/steamclient64.dll"),

@@ -50,6 +50,9 @@ pub struct PartyApp {
     pub handlers: Vec<Handler>,
     pub selected_handler: usize,
     pub handler_edit: Option<Handler>,
+    /// Preset-wizard state for the handler editor; `Some` while a scan's
+    /// results are shown. Cleared whenever a different handler is opened.
+    pub wizard: Option<crate::wizard::WizardState>,
     /// Single handler which gets exclusive focus, replacing menus
     pub handler_exclusive: Option<Handler>,
 
@@ -98,6 +101,7 @@ impl PartyApp {
             handlers,
             selected_handler: 0,
             handler_edit: None,
+            wizard: None,
             handler_exclusive,
             profiles: scan_profiles(),
             loading_msg: None,

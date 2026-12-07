@@ -5,6 +5,7 @@ use crate::input::*;
 use crate::paths::*;
 use crate::profiles::*;
 use crate::util::*;
+use crate::wizard;
 use crate::monitor::get_monitors_errorless;
 
 use dialog::DialogBox;
@@ -323,10 +324,15 @@ impl PartyApp {
             ui.checkbox(&mut h.use_mangohud, "Enable MangoHud");
         });
 
+        let prev_appid = h.steam_appid;
         h.steam_appid = match &self.installed_steamapps[selected_index] {
             Some(app) => Some(app.app_id),
             None => None,
         };
+        // A different game invalidates any pending wizard scan.
+        if h.steam_appid != prev_appid {
+            self.wizard = None;
+        }
 
         if h.steam_appid == None {
             ui.horizontal(|ui| {
@@ -340,6 +346,201 @@ impl PartyApp {
                     }
                 }
             });
+        }
+
+        ui.horizontal(|ui| {
+            let can_scan = h.steam_appid.is_some() || !h.path_gameroot.is_empty();
+            if ui
+                .add_enabled(can_scan, egui::Button::new("🪄 Auto-detect game setup"))
+                .on_hover_text(
+                    "Scan the game folder to detect the executable, engine and multiplayer stack (Steamworks/EOS), then pick a preset template. On Save, the needed emulator files are staged into the handler overlay automatically.",
+                )
+                .clicked()
+            {
+                match h.get_game_rootpath() {
+                    Ok(root) => {
+                        let scan = wizard::scan_game_dir(std::path::Path::new(&root));
+                        // Prefill the visible fields right away so the user
+                        // sees (and can edit) what the wizard found.
+                        if h.name.is_empty()
+                            && let Some(appid) = h.steam_appid
+                        {
+                            for app in self.installed_steamapps.iter().flatten() {
+                                if app.app_id == appid {
+                                    h.name = app
+                                        .name
+                                        .clone()
+                                        .unwrap_or_else(|| app.install_dir.clone());
+                                }
+                            }
+                        }
+                        if h.exec.is_empty()
+                            && let Some(exe) = scan.selected_exe_rel()
+                        {
+                            h.exec = exe.to_string();
+                        }
+                        if h.args.is_empty() {
+                            h.args = wizard::engine_args(scan.engine).to_string();
+                        }
+                        let stash = PATH_PARTY.join("eos_emu");
+                        let _ = std::fs::create_dir_all(&stash);
+                        let stash_present = stash.join("EOSSDK-Win64-Shipping.dll").exists()
+                            || stash.join("EOSSDK-Win32-Shipping.dll").exists();
+                        let mut w = wizard::WizardState::from_scan(scan, h.win());
+                        w.eos_stash_present = stash_present;
+                        self.wizard = Some(w);
+                    }
+                    Err(e) => msg("Scan failed", &format!("Couldn't resolve the game folder: {e}")),
+                }
+            }
+        });
+
+        let mut dismiss_wizard = false;
+        if let Some(w) = &mut self.wizard {
+            ui.indent("wizard", |ui| {
+                egui::ScrollArea::vertical()
+                    .id_salt("wizard_scroll")
+                    .max_height(340.0)
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(format!("Detected engine: {:?}", w.scan.engine)).weak(),
+                    );
+                    if w.scan.truncated {
+                        ui.label(
+                            RichText::new("(scan hit its file cap — results may be incomplete)")
+                                .weak(),
+                        );
+                    }
+                });
+
+                // Baseline templates: every option visible with its suggestion
+                // text underneath, so the user knows what to choose. Picking
+                // one resets the feature checkboxes below to that baseline;
+                // everything stays individually editable afterwards.
+                ui.label("Baseline template — pick the closest match, then adjust the checkboxes:");
+                let prev = w.template;
+                for t in wizard::PresetTemplate::ALL {
+                    ui.radio_value(&mut w.template, t, t.label());
+                    ui.indent(t.label(), |ui| {
+                        ui.label(RichText::new(t.hint()).weak().small());
+                    });
+                }
+                if w.template != prev {
+                    w.apply_template();
+                }
+                ui.separator();
+
+                if !w.scan.exe_candidates.is_empty() {
+                    ui.horizontal(|ui| {
+                        ui.label("Detected executable:");
+                        let candidates = w.scan.exe_candidates.clone();
+                        let prev = w.scan.selected_exe;
+                        egui::ComboBox::from_id_salt("wizard_exe")
+                            .wrap()
+                            .width(320.0)
+                            .show_index(
+                                ui,
+                                &mut w.scan.selected_exe,
+                                candidates.len(),
+                                |i| candidates[i].clone(),
+                            );
+                        if w.scan.selected_exe != prev {
+                            h.exec = candidates[w.scan.selected_exe].clone();
+                        }
+                    });
+                }
+
+                ui.horizontal(|ui| {
+                    ui.checkbox(&mut w.wire_goldberg, "Goldberg Steam emu (mode-A DLL override)")
+                        .on_hover_text(
+                            "Stages gbe_fork's regular steam_api DLL over the game's own copy inside the handler overlay and loads it as native — each instance gets its own Steam identity. This is what makes Steamworks co-op work between instances without the real Steam client.",
+                        );
+                    match w.scan.steam_api_dlls.first() {
+                        Some(hit) => {
+                            let extra = w.scan.steam_api_dlls.len() - 1;
+                            let more = if extra > 0 { format!(" (+{extra} more)") } else { String::new() };
+                            ui.label(
+                                RichText::new(format!("detected: {}{more}", hit.rel.display()))
+                                    .weak()
+                                    .small(),
+                            );
+                        }
+                        None => {
+                            ui.label(
+                                RichText::new("⚠ no steam_api DLL detected")
+                                    .color(egui::Color32::YELLOW)
+                                    .small(),
+                            );
+                        }
+                    }
+                });
+
+                ui.horizontal(|ui| {
+                    ui.checkbox(&mut w.wire_eos, "Nemirtingas EOS emulator")
+                        .on_hover_text(
+                            "For games whose multiplayer runs on Epic Online Services. Stages the (user-supplied) emulator DLL over the game's EOSSDK and generates per-instance EOS identities at launch.",
+                        );
+                    match w.scan.eos_dlls.first() {
+                        Some(hit) => {
+                            ui.label(
+                                RichText::new(format!("detected: {}", hit.rel.display()))
+                                    .weak()
+                                    .small(),
+                            );
+                        }
+                        None => {
+                            ui.label(
+                                RichText::new("warning: this game does not use Epic Online Services")
+                                    .color(egui::Color32::YELLOW)
+                                    .small(),
+                            );
+                        }
+                    }
+                });
+                if w.wire_eos && !w.eos_stash_present {
+                    ui.label(
+                        RichText::new(format!(
+                            "No emulator DLL in {} — a placeholder note will be staged; drop the DLL there (or into the overlay) and re-save.",
+                            PATH_PARTY.join("eos_emu").display()
+                        ))
+                        .weak()
+                        .small(),
+                    );
+                }
+
+                ui.horizontal(|ui| {
+                    ui.checkbox(&mut w.wire_winetricks, "Winetricks verbs per prefix:")
+                        .on_hover_text(
+                            "Installs the listed winetricks verbs once into each Proton prefix before launch (e.g. 'steam' for a launcher that needs a Steam install inside the prefix). The first launch per prefix will be slow.",
+                        );
+                    ui.add_enabled(
+                        w.wire_winetricks,
+                        egui::TextEdit::singleline(&mut w.winetricks_verbs)
+                            .hint_text("steam")
+                            .desired_width(140.0),
+                    );
+                });
+
+                if !w.scan.null_path_suggestions.is_empty() {
+                    ui.label("Suggested file masks (tick if the game crashes at startup):");
+                    for s in &mut w.scan.null_path_suggestions {
+                        ui.checkbox(&mut s.checked, s.rel.as_str()).on_hover_text(s.reason.as_str());
+                    }
+                }
+
+                ui.checkbox(&mut w.fetch_icon, "Use the Steam library icon for this handler");
+
+                if ui.button("🗙 Discard wizard").clicked() {
+                    dismiss_wizard = true;
+                }
+                    });
+            });
+            ui.separator();
+        }
+        if dismiss_wizard {
+            self.wizard = None;
         }
 
         ui.horizontal(|ui| {
@@ -514,9 +715,41 @@ impl PartyApp {
 
         ui.with_layout(egui::Layout::bottom_up(egui::Align::Center), |ui| {
             if ui.button("Save").clicked() {
+                // Wizard phase 1 (pure): prefill env/flags/null-paths on the
+                // in-memory handler before it's written out.
+                if let Some(w) = &self.wizard {
+                    wizard::apply_scan_to_handler(h, w);
+                }
                 if let Err(e) = h.save_to_json() {
                     msg("Error saving handler", &format!("{}", e));
                 } else {
+                    // Wizard phase 2 (IO): stage emulator files into the now-
+                    // existing handler dir. A failure here keeps the saved
+                    // handler; re-running Auto-detect + Save retries cleanly.
+                    if let Some(w) = self.wizard.take() {
+                        match wizard::wire_overlay_files(
+                            h,
+                            &w,
+                            &PATH_RES.join("goldberg"),
+                            &PATH_PARTY.join("eos_emu"),
+                        ) {
+                            Ok(log) if !log.is_empty() => msg(
+                                "Preset created",
+                                &format!("Staged into the handler overlay:\n\n{}", log.join("\n")),
+                            ),
+                            Ok(_) => {}
+                            Err(e) => msg(
+                                "Overlay wiring failed",
+                                &format!("{e}\n\nThe handler itself was saved; fix the issue, then press Auto-detect and Save again."),
+                            ),
+                        }
+                        if w.fetch_icon
+                            && let Some(appid) = h.steam_appid
+                            && let Ok(steam_dir) = steamlocate::SteamDir::locate()
+                        {
+                            let _ = wizard::fetch_steam_icon(&h.path_handler, steam_dir.path(), appid);
+                        }
+                    }
                     self.handlers = scan_handlers();
                     self.cur_page = MenuPage::Game;
                 }
@@ -562,6 +795,7 @@ impl PartyApp {
                         "Please specify the game's root folder.",
                     );
                     self.handler_edit = Some(h.clone());
+                    self.wizard = None;
                     self.cur_page = MenuPage::EditHandler;
                 } else {
                     self.instances.clear();

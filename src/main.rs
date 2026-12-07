@@ -8,6 +8,7 @@ mod monitor;
 mod paths;
 mod profiles;
 mod util;
+mod wizard;
 
 use std::error::Error;
 use std::path::PathBuf;

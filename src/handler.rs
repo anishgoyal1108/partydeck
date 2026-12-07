@@ -224,8 +224,12 @@ impl Handler {
     }
 
     pub fn icon(&self) -> ImageSource<'_> {
+        // Prefer a hand-picked png, then the Steam library icon the preset
+        // wizard copies in (jpg), then the generic builtin.
         if self.path_handler.join("icon.png").exists() {
             format!("file://{}/icon.png", self.path_handler.display()).into()
+        } else if self.path_handler.join("icon.jpg").exists() {
+            format!("file://{}/icon.jpg", self.path_handler.display()).into()
         } else {
             egui::include_image!("../res/executable_icon.png")
         }
