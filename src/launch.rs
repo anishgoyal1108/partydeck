@@ -93,6 +93,20 @@ pub fn launch_game(
         i += 1;
     }
 
+    // PULSE_SINK alone isn't enough: Proton connects its streams to the
+    // default sink by name, bypassing it (see audio_router.rs), so keep
+    // each instance's streams on its chosen sink for as long as it runs.
+    let routes: Vec<crate::audio_router::AudioRoute> = handles
+        .iter()
+        .zip(instances.iter())
+        .filter(|(_, inst)| !inst.audio_sink.is_empty())
+        .map(|(handle, inst)| crate::audio_router::AudioRoute {
+            root_pid: handle.id(),
+            sink: inst.audio_sink.clone(),
+        })
+        .collect();
+    crate::audio_router::spawn_audio_router(routes);
+
     for mut handle in handles {
         handle.wait()?;
     }
@@ -220,6 +234,11 @@ pub fn launch_cmds(
                     cmd.env(key, value);
                 }
             }
+        }
+        // Ask for this instance's sink. Proton does not honour this on its
+        // own; audio_router.rs moves its streams once they exist.
+        if !instance.audio_sink.is_empty() {
+            cmd.env("PULSE_SINK", &instance.audio_sink);
         }
 
         // Gamescope args

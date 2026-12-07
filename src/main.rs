@@ -1,4 +1,5 @@
 mod app;
+mod audio_router;
 mod handler;
 mod input;
 mod instance;

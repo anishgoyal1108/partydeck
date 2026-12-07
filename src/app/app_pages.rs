@@ -364,6 +364,7 @@ impl PartyApp {
                     self.instances.clear();
                     self.input_devices = scan_input_devices(&self.options.pad_filter_type);
                     self.monitors = get_monitors_errorless();
+                    self.audio_sinks = get_audio_sinks();
                     self.profiles = scan_profiles();
                     self.instance_add_dev = None;
                     self.cur_page = MenuPage::Instances;
@@ -448,6 +449,7 @@ impl PartyApp {
         ui.separator();
 
         let mut devices_to_remove: Vec<(usize, usize)> = Vec::new();
+        let audio_sinks = self.audio_sinks.clone();
         let gpus = self.gpus.clone();
         for (i, instance) in &mut self.instances.iter_mut().enumerate() {
             ui.horizontal(|ui| {
@@ -473,6 +475,20 @@ impl PartyApp {
                         |i| self.monitors[i].name(),
                     );
                 }
+
+                ui.label("🔊");
+                egui::ComboBox::from_id_salt(format!("sink{i}"))
+                    .selected_text(if instance.audio_sink.is_empty() {
+                        "Default".to_string()
+                    } else {
+                        instance.audio_sink.clone()
+                    })
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut instance.audio_sink, String::new(), "Default");
+                        for sink in audio_sinks.iter() {
+                            ui.selectable_value(&mut instance.audio_sink, sink.clone(), sink);
+                        }
+                    });
 
                 // Per-instance render GPU (only offered on multi-GPU hosts).
                 if gpus.len() > 1 {
@@ -529,6 +545,29 @@ impl PartyApp {
         for (i, d) in devices_to_remove {
             self.remove_device_instance(i, d);
         }
+
+        ui.horizontal(|ui| {
+            if ui.button("🔊 Create Virtual Sink").clicked() {
+                // Lowest free PartyDeck-N index, so removing a middle sink and
+                // re-creating doesn't collide with one that still exists.
+                let n = (1..)
+                    .find(|i| !self.audio_sinks.contains(&format!("PartyDeck-{i}")))
+                    .unwrap_or(1);
+                if let Err(e) = create_virtual_sink(&format!("PartyDeck-{n}")) {
+                    msg("Error", &format!("Couldn't create virtual sink: {e}"));
+                }
+                self.audio_sinks = get_audio_sinks();
+            }
+            if ui.button("Remove PartyDeck Sinks").clicked() {
+                if let Err(e) = remove_virtual_sinks("PartyDeck-") {
+                    msg("Error", &format!("Couldn't remove virtual sinks: {e}"));
+                }
+                self.audio_sinks = get_audio_sinks();
+            }
+            if ui.button("⟳ Refresh Sinks").clicked() {
+                self.audio_sinks = get_audio_sinks();
+            }
+        });
 
         if self.instances.len() > 0 {
             ui.with_layout(egui::Layout::bottom_up(egui::Align::Center), |ui| {

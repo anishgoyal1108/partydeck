@@ -9,6 +9,8 @@ pub struct Instance {
     /// Selected saved profile, or None for a guest
     pub profile: Option<String>,
     pub monitor: usize,
+    /// Audio sink this instance's streams are kept on ("" = system default).
+    pub audio_sink: String,
     pub width: u32,
     pub height: u32,
     /// PCI `vendor:device` id (hex, e.g. "10de:aaaa") of the GPU this instance

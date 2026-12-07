@@ -40,6 +40,7 @@ pub struct PartyApp {
     pub infotext: String,
 
     pub monitors: Vec<Monitor>,
+    pub audio_sinks: Vec<String>,
     pub gpus: Vec<GpuDevice>,
     pub input_devices: Vec<InputDevice>,
     pub instances: Vec<Instance>,
@@ -89,6 +90,7 @@ impl PartyApp {
             settings_page: SettingsPage::General,
             infotext: String::new(),
             monitors,
+            audio_sinks: get_audio_sinks(),
             gpus: get_gpus(),
             input_devices,
             instances: Vec::new(),
@@ -352,6 +354,7 @@ impl PartyApp {
                                 profname: String::new(),
                                 profile: None,
                                 monitor: 0,
+                                audio_sink: String::new(),
                                 width: 0,
                                 height: 0,
                                 gpu: String::new(),
