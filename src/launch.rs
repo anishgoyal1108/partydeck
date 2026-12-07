@@ -70,7 +70,24 @@ pub fn launch_game(
             false => "splitscreen_kwin.js",
         };
 
-        kwin_dbus_start_script(PATH_RES.join(script)).map_err(|e| format!("Failed to start KWin script: {}", e))?;
+        // Bake the per-instance monitor assignment into the script so KWin can
+        // place each gamescope window on its assigned screen (the SDL backend's
+        // --display-index doesn't apply on the Wayland backend).
+        // PARTYDECK_USE_ASSIGNMENTS selects multi-monitor placement or classic
+        // splitscreen.
+        let assignments: Vec<String> = instances.iter().map(|i| i.monitor.to_string()).collect();
+        let template = std::fs::read_to_string(PATH_RES.join(script))
+            .map_err(|e| format!("Failed to read KWin script: {}", e))?;
+        let generated = template
+            .replace("PARTYDECK_ASSIGNMENTS", &format!("[{}]", assignments.join(", ")))
+            .replace("PARTYDECK_USE_ASSIGNMENTS", &cfg.kwin_multimonitor.to_string());
+        std::fs::create_dir_all(PATH_PARTY.join("tmp"))
+            .map_err(|e| format!("Failed to create tmp dir: {}", e))?;
+        let active_script = PATH_PARTY.join("tmp").join("splitscreen_active.js");
+        std::fs::write(&active_script, generated)
+            .map_err(|e| format!("Failed to write KWin script: {}", e))?;
+
+        kwin_dbus_start_script(active_script).map_err(|e| format!("Failed to start KWin script: {}", e))?;
     }
 
     let sleep_time = match h.pause_between_starts {
@@ -262,6 +279,13 @@ pub fn launch_cmds(
         if cfg.gamescope_sdl_backend {
             cmd.arg("--backend=sdl");
             cmd.arg(format!("--display-index={}", instance.monitor));
+        } else if cfg.enable_kwin_script {
+            // With the KWin script doing per-monitor placement, use the Wayland
+            // backend (the SDL backend falls back to a headless/dying window on
+            // some NVIDIA/KDE setups). Without the KWin script there's nothing to
+            // place the windows, so let gamescope pick its own backend rather
+            // than forcing Wayland on every setup.
+            cmd.arg("--backend=wayland");
         }
         if cfg.kbm_support {
             let mut instance_has_keyboard = false;

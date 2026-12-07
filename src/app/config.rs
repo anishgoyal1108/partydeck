@@ -22,6 +22,12 @@ fn default_true() -> bool {
 pub struct PartyConfig {
     #[serde(default = "default_true")]
     pub enable_kwin_script: bool,
+    /// KWin placement mode. `true` (default): assign each instance to its chosen
+    /// monitor (multi-monitor). `false`: classic single-screen splitscreen,
+    /// which ignores assignments and tiles windows on whatever screen KWin
+    /// opens them on.
+    #[serde(default = "default_true")]
+    pub kwin_multimonitor: bool,
     #[serde(default = "default_true")]
     pub gamescope_fix_lowres: bool,
     #[serde(default = "default_true")]
@@ -54,6 +60,7 @@ impl Default for PartyConfig {
     fn default() -> Self {
         PartyConfig {
             enable_kwin_script: true,
+            kwin_multimonitor: true,
             gamescope_fix_lowres: true,
             gamescope_sdl_backend: true,
             gamescope_force_grab_cursor: false,
@@ -93,6 +100,13 @@ pub struct ConfigOverrides {
 }
 
 impl PartyConfig {
+    /// Whether instances end up on the monitor they are assigned to: the SDL
+    /// backend opens on a display index, and the KWin script can move each
+    /// window to its screen. Otherwise every instance shares one screen.
+    pub fn places_per_monitor(&self) -> bool {
+        self.gamescope_sdl_backend || (self.enable_kwin_script && self.kwin_multimonitor)
+    }
+
     pub fn with_overrides(&self, o: &ConfigOverrides) -> PartyConfig {
         let mut cfg = self.clone();
         cfg.vertical_two_player = o.vertical_two_player.unwrap_or(cfg.vertical_two_player);

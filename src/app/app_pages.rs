@@ -437,7 +437,7 @@ impl PartyApp {
                 egui::Image::new(egui::include_image!("../../res/DPAD_LEFTRIGHT.png")).max_height(16.0),
             );
             ui.label("Switch Profile");
-            if self.options.gamescope_sdl_backend {
+            if self.options.places_per_monitor() {
                 ui.add_space(20.0);
                 ui.add(
                     egui::Image::new(egui::include_image!("../../res/DPAD_UPDOWN.png")).max_height(16.0),
@@ -466,7 +466,7 @@ impl PartyApp {
                         }
                     });
 
-                if self.options.gamescope_sdl_backend {
+                if self.options.places_per_monitor() {
                     ui.label("🖵");
                     egui::ComboBox::from_id_salt(format!("monitors{i}")).show_index(
                         ui,
@@ -631,6 +631,14 @@ impl PartyApp {
 
             if enable_kwin_script_check.hovered() {
                 self.infotext = "DEFAULT: Enabled\n\nResizes/repositions instances to fit the screen using a KWin script. If using a desktop environment or window manager other than KDE Plasma, uncheck this; note that you will need to manually resize and reposition the windows.".to_string();
+            }
+
+            let kwin_multimonitor_check = ui.checkbox(
+                &mut self.options.kwin_multimonitor,
+                "(KDE) Place each instance on its assigned monitor",
+            );
+            if kwin_multimonitor_check.hovered() {
+                self.infotext = "DEFAULT: Enabled\n\nWhen enabled, the KWin script places each instance on the monitor you assign it in the Instances page. When disabled, it falls back to classic splitscreen: every window splits whichever screen it opens on, ignoring monitor assignments. Only applies when the KWin script above is enabled.".to_string();
             }
         }
 

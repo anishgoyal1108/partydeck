@@ -349,11 +349,22 @@ impl PartyApp {
                             }
                         }
                         None => {
+                            // Default each new instance onto its own monitor
+                            // (instance 0 -> monitor 0, instance 1 -> monitor 1,
+                            // ...), capped to the available monitors. Still
+                            // overridable per instance.
+                            let mon = match self.options.places_per_monitor() {
+                                true => self
+                                    .instances
+                                    .len()
+                                    .min(self.monitors.len().saturating_sub(1)),
+                                false => 0,
+                            };
                             self.instances.push(Instance {
                                 devices: vec![i],
                                 profname: String::new(),
                                 profile: None,
-                                monitor: 0,
+                                monitor: mon,
                                 audio_sink: String::new(),
                                 width: 0,
                                 height: 0,
@@ -397,7 +408,7 @@ impl PartyApp {
                     }
                 }
                 Some(PadButton::Down) => {
-                    if self.options.gamescope_sdl_backend {
+                    if self.options.places_per_monitor() {
                         if let Some((inst, _)) = self.find_device_in_instance(i) {
                             let n = self.monitors.len();
                             if n > 0 {
@@ -408,7 +419,7 @@ impl PartyApp {
                     }
                 }
                 Some(PadButton::Up) => {
-                    if self.options.gamescope_sdl_backend {
+                    if self.options.places_per_monitor() {
                         if let Some((inst, _)) = self.find_device_in_instance(i) {
                             let n = self.monitors.len();
                             if n > 0 {
@@ -487,7 +498,7 @@ impl PartyApp {
     }
 
     pub fn prepare_game_launch(&mut self) {
-        if self.options.gamescope_sdl_backend {
+        if self.options.places_per_monitor() {
             set_instance_resolutions_multimonitor(
                 &mut self.instances,
                 &self.monitors,
@@ -509,7 +520,9 @@ impl PartyApp {
         // Apply config overrides from handler settings to active config
         let cfg = self.options.with_overrides(&handler.overrides);
 
-        if self.options.gamescope_sdl_backend {
+        // Size each instance to its assigned monitor whenever something will
+        // put it there: the SDL backend, or the KWin script on the Wayland one.
+        if cfg.places_per_monitor() {
             set_instance_resolutions_multimonitor(&mut self.instances, &self.monitors, &cfg);
         } else {
             set_instance_resolutions(&mut self.instances, &self.monitors[0], &cfg);
