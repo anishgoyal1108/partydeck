@@ -60,6 +60,13 @@ pub struct Handler {
 
     #[serde(default)]
     pub overrides: ConfigOverrides,
+
+    /// Where this game stores its per-account save, relative to a profile's
+    /// Windows user dir, using `$STEAMID` for the Goldberg account id, e.g.
+    /// `AppData/Roaming/SomeGame/$STEAMID`. Lets PartyDeck show which profile
+    /// owns which save and import existing saves. Empty = unknown (feature off).
+    #[serde(default)]
+    pub save_dir: String,
 }
 
 impl Default for Handler {
@@ -91,6 +98,7 @@ impl Default for Handler {
             game_null_paths: Vec::new(),
 
             overrides: ConfigOverrides::default(),
+            save_dir: String::new(),
         }
     }
 }
