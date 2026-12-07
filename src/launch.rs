@@ -187,6 +187,15 @@ pub fn launch_cmds(
                 true => "GE-Proton",
                 false => &cfg.proton_version,
             };
+            // A Proton path that no longer exists (e.g. a build replaced by an
+            // updater) makes umu fail with "Failed to match ... with a
+            // container runtime", so report it here instead.
+            if protonpath.starts_with('/') && !Path::new(protonpath).exists() {
+                return Err(format!(
+                    "Proton not found at {protonpath}. The build may have been updated or removed. Fix the Proton version in Settings > Handler, or clear it to use GE-Proton."
+                )
+                .into());
+            }
 
             cmd.env("WINEPREFIX", &path_pfx);
             cmd.env("PROTON_VERB", "run");
