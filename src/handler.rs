@@ -126,6 +126,13 @@ pub struct Handler {
     #[serde(default)]
     pub eos: EosConfig,
 
+    /// Space-separated winetricks verbs (e.g. `steam xact`) provisioned once
+    /// into each Proton prefix before launch (same format as `env`/`args`).
+    /// For games or launchers that expect something installed inside the
+    /// prefix. Empty = feature off.
+    #[serde(default)]
+    pub winetricks_verbs: String,
+
     /// Files (rel paths within `overlay/` or the game root) re-written per
     /// instance at launch with `$WIDTH`/`$HEIGHT`/`$PROFILE`/`$STEAMID`/
     /// `$INSTANCENUM` substituted, for games that read resolution or identity
@@ -165,6 +172,7 @@ impl Default for Handler {
             overrides: ConfigOverrides::default(),
             save_dir: String::new(),
             eos: EosConfig::default(),
+            winetricks_verbs: String::new(),
             instance_templates: Vec::new(),
         }
     }

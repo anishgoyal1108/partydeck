@@ -67,6 +67,7 @@ pub fn launch_game(
     instances: &Vec<Instance>,
     cfg: &PartyConfig,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    provision_prefixes(h, instances, cfg)?;
     let new_cmds = launch_cmds(h, input_devices, instances, cfg)?;
     print_launch_cmds(&new_cmds);
 
@@ -808,6 +809,108 @@ fn apply_epic_emu_identities_to(
     Ok(())
 }
 
+/// Verbs from the handler's `winetricks_verbs` that a prefix (whose marker
+/// file holds `marker_contents`) hasn't been provisioned with yet.
+fn winetricks_pending<'a>(verbs: &'a str, marker_contents: &str) -> Vec<&'a str> {
+    let done: Vec<&str> = marker_contents.split_whitespace().collect();
+    verbs
+        .split_whitespace()
+        .filter(|v| !done.contains(v))
+        .collect()
+}
+
+/// New marker contents after `applied` verbs succeeded (sorted, deduplicated).
+fn winetricks_marker_after(marker_contents: &str, applied: &[&str]) -> String {
+    let mut all: Vec<&str> = marker_contents.split_whitespace().collect();
+    all.extend(applied);
+    all.sort_unstable();
+    all.dedup();
+    all.join(" ")
+}
+
+/// Provision each instance's Proton prefix with the handler's winetricks verbs
+/// (e.g. `steam` for a launcher that expects Steam inside the prefix), once per prefix: a
+/// marker file inside the prefix records what's already installed, so normal
+/// launches skip straight past this. PartyDeck never creates prefixes itself —
+/// umu/Proton initializes a missing one on this first run. Verbs run
+/// sequentially with the same WINEPREFIX/PROTONPATH env as the game.
+///
+/// The "Erase All Proton Prefix Data" settings button removes the markers
+/// along with the prefixes, which re-provisions on the next launch — exactly
+/// the right semantics.
+pub fn provision_prefixes(
+    h: &Handler,
+    instances: &Vec<Instance>,
+    cfg: &PartyConfig,
+) -> Result<(), Box<dyn std::error::Error>> {
+    if h.winetricks_verbs.trim().is_empty() || !h.win() {
+        return Ok(());
+    }
+
+    let prefix_count = match cfg.proton_separate_pfxs {
+        true => instances.len(),
+        false => 1,
+    };
+
+    for i in 0..prefix_count {
+        let path_pfx = PATH_PARTY.join("prefixes").join((i + 1).to_string());
+        let marker = path_pfx.join(".partydeck-winetricks");
+        let done = std::fs::read_to_string(&marker).unwrap_or_default();
+        let todo = winetricks_pending(&h.winetricks_verbs, &done);
+        if todo.is_empty() {
+            continue;
+        }
+
+        std::fs::create_dir_all(&path_pfx)?;
+        println!(
+            "[partydeck] Provisioning prefix {} with winetricks verbs {:?} — the first run can take several minutes...",
+            i + 1,
+            todo
+        );
+
+        let protonpath = match cfg.proton_version.is_empty() {
+            true => "GE-Proton",
+            false => &cfg.proton_version,
+        };
+        let mut cmd = Command::new(&*BIN_UMU_RUN);
+        cmd.env("WINEPREFIX", &path_pfx);
+        cmd.env("PROTONPATH", protonpath);
+        cmd.env("PROTON_VERB", "run");
+        if cfg.proton_wow64 {
+            cmd.env("PROTON_USE_WOW64", "1");
+        }
+        cmd.arg("winetricks");
+        cmd.arg("-q");
+        cmd.args(&todo);
+
+        // Non-fatal: a winetricks hiccup (e.g. a dead MS download for a verb
+        // like wmp11) must NOT abort the whole game launch. Warn and continue;
+        // don't write the marker so it retries next time. The game may still
+        // run fine without the optional verb.
+        match cmd.status() {
+            Ok(status) if status.success() => {
+                std::fs::write(&marker, winetricks_marker_after(&done, &todo))?;
+                println!("[partydeck] Prefix {} provisioned.", i + 1);
+            }
+            Ok(status) => {
+                println!(
+                    "[partydeck] Warning: winetricks {:?} failed in prefix {} ({status}); launching anyway. If the game misbehaves, install the verb(s) manually.",
+                    todo,
+                    i + 1
+                );
+            }
+            Err(e) => {
+                println!(
+                    "[partydeck] Warning: couldn't run '{} winetricks' for prefix {} ({e}); launching anyway.",
+                    BIN_UMU_RUN.display(),
+                    i + 1
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Re-write each handler-declared template file per instance into the mounted
 /// game dirs, substituting the same tokens as launch args ($WIDTH/$HEIGHT are
 /// the render resolution) plus `$STEAMID` (the profile's pinned Goldberg id).
@@ -914,7 +1017,7 @@ const SDL_GAMECONTROLLER_IGNORE_DEVICES: &str = "0x054c/0x0df2,0x054c/0x0df2,0x0
 mod tests {
     use super::{
         apply_epic_emu_identities_to, apply_instance_templates_to, build_eos_config,
-        eos_account_id, eos_product_id,
+        eos_account_id, eos_product_id, winetricks_marker_after, winetricks_pending,
     };
     use crate::handler::{EosConfig, Handler};
     use crate::instance::Instance;
@@ -1021,6 +1124,23 @@ mod tests {
         )));
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn winetricks_marker_roundtrip() {
+        // Fresh prefix: everything pending.
+        assert_eq!(winetricks_pending("steam xact", ""), vec!["steam", "xact"]);
+        // Marker records what's done; only the delta is pending.
+        let marker = winetricks_marker_after("", &["steam"]);
+        assert_eq!(marker, "steam");
+        assert_eq!(winetricks_pending("steam xact", &marker), vec!["xact"]);
+        // Fully provisioned: nothing pending, marker stays deduplicated.
+        let marker = winetricks_marker_after(&marker, &["xact", "steam"]);
+        assert_eq!(marker, "steam xact");
+        assert!(winetricks_pending("steam xact", &marker).is_empty());
+        // Empty verb string never schedules work.
+        assert!(winetricks_pending("", &marker).is_empty());
+        assert!(winetricks_pending("   ", "").is_empty());
     }
 
     #[test]

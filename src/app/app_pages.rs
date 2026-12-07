@@ -370,6 +370,19 @@ impl PartyApp {
             ui.add(egui::TextEdit::singleline(&mut h.args));
         });
 
+        if h.win() {
+            ui.horizontal(|ui| {
+                ui.label("Winetricks verbs:").on_hover_text(
+                    "Space-separated winetricks verbs installed once into each Proton prefix before launch (e.g. 'steam' for a launcher that expects Steam inside the prefix). Leave empty for normal games. The first launch per prefix will be slow.",
+                );
+                ui.add(
+                    egui::TextEdit::singleline(&mut h.winetricks_verbs)
+                        .hint_text("(none)")
+                        .desired_width(200.0),
+                );
+            });
+        }
+
         if !h.win() {
             ui.horizontal(|ui| {
                 ui.label("SDL2 Override:");
