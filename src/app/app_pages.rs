@@ -449,6 +449,32 @@ impl PartyApp {
 
 
         ui.separator();
+        ui.horizontal(|ui| {
+            ui.label("Per-instance template files:").on_hover_text(
+                "Files (relative to the overlay/game root) rewritten for each instance at launch, with $WIDTH/$HEIGHT/$PROFILE/$STEAMID/$INSTANCENUM/$INSTANCECOUNT substituted. For games that read resolution or identity from a config file instead of launch arguments.",
+            );
+            if ui.button("➕").clicked() {
+                h.instance_templates.push(String::new());
+            }
+        });
+        let mut template_remove: Option<usize> = None;
+        for (i, tpl) in h.instance_templates.iter_mut().enumerate() {
+            ui.horizontal(|ui| {
+                ui.add(
+                    egui::TextEdit::singleline(tpl)
+                        .hint_text("e.g. Game/config.ini")
+                        .desired_width(300.0),
+                );
+                if ui.button("🗑").clicked() {
+                    template_remove = Some(i);
+                }
+            });
+        }
+        if let Some(i) = template_remove {
+            h.instance_templates.remove(i);
+        }
+
+        ui.separator();
 
         ui.label(egui::RichText::new("Overrides").strong());
 

@@ -125,6 +125,13 @@ pub struct Handler {
     /// already ships a `NemirtingasEpicEmu.json`.
     #[serde(default)]
     pub eos: EosConfig,
+
+    /// Files (rel paths within `overlay/` or the game root) re-written per
+    /// instance at launch with `$WIDTH`/`$HEIGHT`/`$PROFILE`/`$STEAMID`/
+    /// `$INSTANCENUM` substituted, for games that read resolution or identity
+    /// from a config file instead of argv. Empty = feature off.
+    #[serde(default)]
+    pub instance_templates: Vec<String>,
 }
 
 impl Default for Handler {
@@ -158,6 +165,7 @@ impl Default for Handler {
             overrides: ConfigOverrides::default(),
             save_dir: String::new(),
             eos: EosConfig::default(),
+            instance_templates: Vec::new(),
         }
     }
 }

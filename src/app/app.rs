@@ -563,6 +563,16 @@ impl PartyApp {
                 {
                     println!("[partydeck] Warning: couldn't apply EOS identities: {}", err);
                 }
+                // Write per-instance copies of any template files the handler
+                // lists into the mounted game dirs. Not fatal: the originals
+                // still load.
+                if handler.is_saved_handler()
+                    && !cfg.disable_mount_gamedirs
+                    && cfg.profile_unique_dirs
+                    && let Err(err) = apply_instance_templates(&handler, &instances)
+                {
+                    println!("[partydeck] Warning: couldn't apply instance templates: {}", err);
+                }
                 if let Err(err) = launch_game(&handler, &dev_infos, &instances, &cfg) {
                     println!("[partydeck] Error launching instances: {}", err);
                     msg("Launch Error", &format!("{err}"));
