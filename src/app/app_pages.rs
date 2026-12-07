@@ -108,6 +108,14 @@ impl PartyApp {
             .filter(|h| !h.save_dir.is_empty())
             .map(|h| (h.name.clone(), h.save_dir.clone()));
 
+        // When the selected game uses EOS, each profile's EOS display name
+        // (defaults to the profile name) can be overridden here.
+        let eos_ctx = self
+            .handlers
+            .get(self.selected_handler)
+            .map(|h| h.eos.enabled)
+            .unwrap_or(false);
+
         if let Some((game, _)) = &save_ctx {
             ui.label(format!(
                 "Showing saves for: {game}  (select a different game on the left to switch)"
@@ -160,6 +168,28 @@ impl PartyApp {
                                 .is_err()
                         {
                             msg("Error", "Couldn't open profile directory!");
+                        }
+
+                        if eos_ctx {
+                            ui.label(
+                                RichText::new(format!("EOS: {}", profile_eos_display(profile)))
+                                    .weak(),
+                            );
+                            if ui
+                                .button("🎮")
+                                .on_hover_text(
+                                    "Override this profile's EOS display name (blank = use the profile name)",
+                                )
+                                .clicked()
+                                && let Ok(Some(input)) =
+                                    dialog::Input::new("EOS display name (blank = use profile name):")
+                                        .title(&format!("EOS name for {profile}"))
+                                        .show()
+                            {
+                                if let Err(e) = write_profile_eos_username(profile, input.trim()) {
+                                    msg("Error", &format!("Couldn't set EOS name: {e}"));
+                                }
+                            }
                         }
 
                         if let Some((_, save_dir)) = &save_ctx {
@@ -371,6 +401,52 @@ impl PartyApp {
                 ui.radio_value(&mut h.runtime, "steamrt4".to_string(), "4.0 (steamrt4)");
             });
         }
+
+        ui.separator();
+        ui.checkbox(
+            &mut h.eos.enabled,
+            "Uses Epic Online Services (override with Nemirtingas EOS emulator)",
+        )
+        .on_hover_text(
+            "Enable for games whose multiplayer runs on Epic Online Services instead of Steam.\nPartyDeck generates a per-instance EOS identity + config at launch (no hand-edited JSON) and loads the emulator DLL automatically.\nYou still need to drop the Nemirtingas 'EOSSDK-Win64-Shipping.dll' into this handler's overlay, next to the executable.",
+        );
+        if h.eos.enabled {
+            ui.indent("eos_cfg", |ui| {
+                ui.horizontal(|ui| {
+                    ui.label("Log level:");
+                    egui::ComboBox::from_id_salt("eos_loglevel")
+                        .selected_text(&h.eos.log_level)
+                        .show_ui(ui, |ui| {
+                            for lvl in
+                                ["off", "fatal", "error", "warn", "info", "debug", "trace"]
+                            {
+                                ui.selectable_value(
+                                    &mut h.eos.log_level,
+                                    lvl.to_string(),
+                                    lvl,
+                                );
+                            }
+                        });
+                    ui.label("Language:");
+                    ui.add(egui::TextEdit::singleline(&mut h.eos.language).desired_width(40.0));
+                });
+                ui.checkbox(
+                    &mut h.eos.broadcast_enabled,
+                    "LAN broadcast discovery (required for lobbies/sessions)",
+                );
+                ui.checkbox(
+                    &mut h.eos.broadcast_localhost_only,
+                    "Loopback-only discovery (most reliable for instances on one machine)",
+                );
+                ui.checkbox(&mut h.eos.unlock_dlcs, "Unlock DLCs");
+                ui.checkbox(
+                    &mut h.eos.disable_online_networking,
+                    "Disable online networking (offline only)",
+                );
+                ui.checkbox(&mut h.eos.enable_overlay, "Enable emulator overlay");
+            });
+        }
+
 
         ui.separator();
 

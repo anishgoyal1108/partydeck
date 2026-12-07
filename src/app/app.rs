@@ -552,6 +552,17 @@ impl PartyApp {
                     msg("Failed mounting game directories", &format!("{err}"));
                     return;
                 }
+                // Give each instance its own EOS identity. Only does anything
+                // for handlers with EOS enabled, and only when per-instance
+                // game dirs were mounted above. Not fatal: the config in the
+                // overlay still loads.
+                if handler.is_saved_handler()
+                    && !cfg.disable_mount_gamedirs
+                    && cfg.profile_unique_dirs
+                    && let Err(err) = apply_epic_emu_identities(&handler, &instances)
+                {
+                    println!("[partydeck] Warning: couldn't apply EOS identities: {}", err);
+                }
                 if let Err(err) = launch_game(&handler, &dev_infos, &instances, &cfg) {
                     println!("[partydeck] Error launching instances: {}", err);
                     msg("Launch Error", &format!("{err}"));

@@ -317,6 +317,30 @@ pub fn remove_virtual_sinks(prefix: &str) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+/// Walk `root` recursively, returning the path (relative to `root`) of every
+/// file named `filename`. Returns an empty vec if `root` doesn't exist.
+pub fn find_files_named(root: &Path, filename: &str) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if path.file_name().and_then(|n| n.to_str()) == Some(filename)
+                && let Ok(rel) = path.strip_prefix(root)
+            {
+                out.push(rel.to_path_buf());
+            }
+        }
+    }
+    out
+}
+
+
 pub trait SanitizePath {
     fn sanitize_path(&self) -> String;
 }
