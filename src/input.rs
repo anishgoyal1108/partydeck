@@ -139,22 +139,26 @@ impl InputDevice {
     }
 }
 
+/// True for uinput-backed devices (e.g. the Steam client's virtual gamepads):
+/// their sysfs parent lives under `/sys/devices/virtual/`, and they carry no
+/// physical path. Kernel-driven hardware fails both tests.
+pub fn is_virtual_input(dev_path: &std::path::Path) -> bool {
+    let Some(node) = dev_path.file_name().and_then(|n| n.to_str()) else {
+        return false;
+    };
+    let sysfs = std::path::PathBuf::from("/sys/class/input").join(node).join("device");
+    let under_virtual = std::fs::canonicalize(&sysfs)
+        .map(|p| p.starts_with("/sys/devices/virtual"))
+        .unwrap_or(false);
+    let no_phys = std::fs::read_to_string(sysfs.join("phys"))
+        .map(|s| s.trim().is_empty())
+        .unwrap_or(true);
+    under_virtual || no_phys
+}
+
 pub fn scan_input_devices(filter: &PadFilterType) -> Vec<InputDevice> {
     let mut pads: Vec<InputDevice> = Vec::new();
     for dev in evdev::enumerate() {
-        let enabled = match filter {
-            PadFilterType::All => true,
-            PadFilterType::NoSteamInput => {
-                let virtual_device = dev.0.file_name()
-                    .and_then(|name| std::fs::canonicalize(
-                        std::path::Path::new("/sys/class/input").join(name).join("device")
-                    ).ok())
-                    .is_some_and(|path| path.starts_with("/sys/devices/virtual"));
-                dev.1.input_id().vendor() != 0x28de || !virtual_device
-            },
-            PadFilterType::OnlySteamInput => dev.1.input_id().vendor() == 0x28de,
-        };
-
         let device_type = if dev
             .1
             .supported_keys()
@@ -175,6 +179,23 @@ pub fn scan_input_devices(filter: &PadFilterType) -> Vec<InputDevice> {
             DeviceType::Keyboard
         } else {
             DeviceType::Other
+        };
+
+        let is_valve = dev.1.input_id().vendor() == 0x28de;
+        let enabled = match filter {
+            PadFilterType::All => true,
+            // "No Steam Input" means: don't offer the *virtual* pads the Steam
+            // client synthesises through uinput (they duplicate the physical
+            // pad). A Valve controller driven by the kernel's hid-steam —
+            // Steam Controller, Steam Deck — is a real evdev gamepad
+            // with a physical path and must stay selectable. hid-steam also
+            // registers the controller's lizard-mode keyboard/mouse nodes;
+            // those are never useful as a PartyDeck player device, so drop
+            // them too.
+            PadFilterType::NoSteamInput => {
+                !is_valve || (device_type == DeviceType::Gamepad && !is_virtual_input(&dev.0))
+            }
+            PadFilterType::OnlySteamInput => is_valve,
         };
 
         if device_type != DeviceType::Other {

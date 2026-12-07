@@ -564,7 +564,7 @@ impl PartyApp {
             );
 
             if filter_label.hovered() || r1.hovered() || r2.hovered() || r3.hovered() {
-                self.infotext = "DEFAULT: No Steam Input\n\nSelect which controllers to filter out. If you use Steam Input to remap controllers, you may want to select \"Only Steam Input\", but be warned that this option is experimental and is known to break certain Proton games.".to_string();
+                self.infotext = "DEFAULT: No Steam Input\n\nSelect which controllers to filter out. \"No Steam Input\" hides the virtual gamepads the Steam client creates (and a Valve controller's lizard-mode keyboard/mouse nodes) but keeps real Valve hardware driven by the kernel (Steam Controller, Steam Deck). If you use Steam Input to remap controllers, you may want to select \"Only Steam Input\", but be warned that this option is experimental and is known to break certain Proton games.".to_string();
             }
 
             if r1.clicked() || r2.clicked() || r3.clicked() {
